@@ -1,0 +1,779 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Text Extractor — Image to Text</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg-deep: #020204;
+      --bg-base: #07070c;
+      --surface: rgba(255, 255, 255, 0.04);
+      --surface-hover: rgba(255, 255, 255, 0.07);
+      --foreground: #ededf2;
+      --muted: #a1a6b5;
+      --border: rgba(255, 255, 255, 0.09);
+      --border-strong: rgba(255, 255, 255, 0.18);
+      --accent: #6d7cff;
+      --accent-2: #a855f7;
+      --accent-3: #22d3ee;
+      --accent-glow: rgba(109, 124, 255, 0.35);
+      --success: #34d399;
+      --destructive: #f87171;
+      --radius: 16px;
+      --radius-lg: 24px;
+      --easing: cubic-bezier(0.16, 1, 0.3, 1);
+      --font-display: "Space Grotesk", "Inter", sans-serif;
+      --font-body: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html { color-scheme: dark; }
+    html, body { height: 100%; }
+
+    body {
+      font-family: var(--font-body);
+      background: linear-gradient(180deg, var(--bg-base) 0%, var(--bg-deep) 100%);
+      color: var(--foreground);
+      font-size: 16px;
+      line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
+      overflow-x: hidden;
+    }
+
+    /* ---------- Ambient aurora background ---------- */
+    .ambient {
+      position: fixed;
+      inset: 0;
+      z-index: 0;
+      pointer-events: none;
+      overflow: hidden;
+    }
+
+    .blob {
+      position: absolute;
+      border-radius: 50%;
+      filter: blur(90px);
+      opacity: 0.18;
+      will-change: transform;
+    }
+
+    .blob-1 {
+      width: 480px; height: 480px;
+      background: radial-gradient(circle, #6d7cff 0%, transparent 70%);
+      top: -160px; left: -120px;
+      animation: drift1 18s var(--easing) infinite alternate;
+    }
+
+    .blob-2 {
+      width: 420px; height: 420px;
+      background: radial-gradient(circle, #a855f7 0%, transparent 70%);
+      top: 20%; right: -160px;
+      animation: drift2 22s var(--easing) infinite alternate;
+    }
+
+    .blob-3 {
+      width: 380px; height: 380px;
+      background: radial-gradient(circle, #22d3ee 0%, transparent 70%);
+      bottom: -140px; left: 30%;
+      opacity: 0.12;
+      animation: drift3 26s var(--easing) infinite alternate;
+    }
+
+    @keyframes drift1 { from { transform: translate(0, 0) scale(1); } to { transform: translate(80px, 60px) scale(1.15); } }
+    @keyframes drift2 { from { transform: translate(0, 0) scale(1); } to { transform: translate(-70px, 90px) scale(1.1); } }
+    @keyframes drift3 { from { transform: translate(0, 0) scale(1); } to { transform: translate(60px, -70px) scale(1.2); } }
+
+    /* subtle grain-free grid overlay */
+    .ambient::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background-image:
+        linear-gradient(rgba(255,255,255,0.025) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(255,255,255,0.025) 1px, transparent 1px);
+      background-size: 56px 56px;
+      mask-image: radial-gradient(ellipse 70% 50% at 50% 0%, black 30%, transparent 75%);
+      -webkit-mask-image: radial-gradient(ellipse 70% 50% at 50% 0%, black 30%, transparent 75%);
+    }
+
+    .page {
+      position: relative;
+      z-index: 1;
+      max-width: 760px;
+      margin: 0 auto;
+      padding: 72px 24px 80px;
+      min-height: 100dvh;
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* ---------- Header ---------- */
+    header { text-align: center; margin-bottom: 48px; }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 16px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      font-size: 0.8125rem;
+      font-weight: 500;
+      color: var(--muted);
+      margin-bottom: 24px;
+    }
+
+    .badge .dot {
+      width: 7px; height: 7px;
+      border-radius: 50%;
+      background: var(--success);
+      box-shadow: 0 0 8px var(--success);
+      animation: pulse 2.4s ease-in-out infinite;
+    }
+
+    @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.45; } }
+
+    header h1 {
+      font-family: var(--font-display);
+      font-size: clamp(2.5rem, 7vw, 3.75rem);
+      font-weight: 700;
+      letter-spacing: -0.03em;
+      line-height: 1.08;
+    }
+
+    header h1 .gradient-text {
+      background: linear-gradient(92deg, var(--accent) 0%, var(--accent-2) 55%, var(--accent-3) 100%);
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+    }
+
+    header p {
+      margin-top: 16px;
+      color: var(--muted);
+      font-size: 1.0625rem;
+      max-width: 52ch;
+      margin-left: auto;
+      margin-right: auto;
+    }
+
+    /* ---------- Glass card ---------- */
+    .glass-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.06),
+        0 24px 48px -16px rgba(0, 0, 0, 0.55);
+      padding: 28px;
+    }
+
+    /* ---------- Drop zone ---------- */
+    .dropzone {
+      border: 1.5px dashed var(--border-strong);
+      border-radius: var(--radius);
+      padding: 48px 24px;
+      text-align: center;
+      cursor: pointer;
+      transition: border-color 250ms var(--easing), background-color 250ms var(--easing), transform 250ms var(--easing);
+      outline: none;
+      background: rgba(255, 255, 255, 0.015);
+    }
+
+    .dropzone:hover, .dropzone:focus-visible {
+      border-color: var(--accent);
+      background: rgba(109, 124, 255, 0.05);
+    }
+    .dropzone:focus-visible { box-shadow: 0 0 0 3px var(--accent-glow); }
+    .dropzone.dragover {
+      border-color: var(--accent-3);
+      background: rgba(34, 211, 238, 0.06);
+      transform: scale(1.01);
+    }
+    .dropzone.has-image { padding: 20px; cursor: default; }
+
+    .dropzone .icon-wrap {
+      width: 64px; height: 64px;
+      margin: 0 auto 18px;
+      border-radius: 18px;
+      background: linear-gradient(135deg, rgba(109, 124, 255, 0.18), rgba(168, 85, 247, 0.14));
+      border: 1px solid rgba(109, 124, 255, 0.3);
+      display: flex; align-items: center; justify-content: center;
+      color: var(--accent);
+      box-shadow: 0 0 24px rgba(109, 124, 255, 0.15);
+    }
+
+    .dropzone .dz-title { font-family: var(--font-display); font-weight: 600; font-size: 1.125rem; letter-spacing: -0.01em; }
+    .dropzone .dz-hint { color: var(--muted); font-size: 0.9375rem; margin-top: 6px; }
+    .dropzone .dz-hint strong { color: var(--accent-3); font-weight: 600; }
+    .dropzone .dz-formats {
+      margin-top: 18px;
+      display: flex;
+      justify-content: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .chip {
+      font-size: 0.6875rem;
+      font-weight: 600;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 3px 10px;
+      background: rgba(255, 255, 255, 0.03);
+    }
+
+    .preview-wrap { display: none; position: relative; }
+    .dropzone.has-image .preview-wrap { display: block; }
+    .dropzone.has-image .dz-empty { display: none; }
+
+    .preview-wrap img {
+      max-width: 100%;
+      max-height: 320px;
+      border-radius: 12px;
+      display: block;
+      margin: 0 auto;
+      box-shadow: 0 12px 32px -8px rgba(0, 0, 0, 0.6);
+    }
+
+    .preview-meta {
+      margin-top: 14px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      font-size: 0.875rem;
+      color: var(--muted);
+    }
+
+    .file-name {
+      max-width: 260px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    /* ---------- Buttons ---------- */
+    .btn {
+      font-family: var(--font-body);
+      font-size: 1rem;
+      font-weight: 600;
+      border: none;
+      border-radius: var(--radius);
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      min-height: 52px;
+      padding: 14px 28px;
+      transition: opacity 200ms var(--easing), transform 150ms var(--easing), box-shadow 250ms var(--easing), background-color 200ms var(--easing), color 200ms var(--easing);
+    }
+
+    .btn:focus-visible { outline: 2px solid var(--accent-3); outline-offset: 3px; }
+    .btn:active:not(:disabled) { transform: scale(0.97); }
+    .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+
+    .btn-primary {
+      position: relative;
+      background: linear-gradient(92deg, #5b6af0 0%, #8b5cf6 100%);
+      color: #ffffff;
+      width: 100%;
+      margin-top: 24px;
+      box-shadow: 0 8px 32px -8px var(--accent-glow), inset 0 1px 0 rgba(255, 255, 255, 0.2);
+    }
+    .btn-primary:hover:not(:disabled) {
+      box-shadow: 0 10px 40px -6px rgba(109, 124, 255, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.2);
+      transform: translateY(-1px);
+    }
+
+    .btn-ghost {
+      background: transparent;
+      color: var(--muted);
+      min-height: 40px;
+      padding: 8px 14px;
+      font-size: 0.875rem;
+      font-weight: 500;
+      border-radius: 10px;
+    }
+    .btn-ghost:hover { background: var(--surface-hover); color: var(--foreground); }
+
+    /* ---------- Progress ---------- */
+    .progress { display: none; margin-top: 24px; }
+    .progress.visible { display: block; }
+
+    .progress-track {
+      height: 8px;
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      overflow: hidden;
+    }
+
+    .progress-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, var(--accent), var(--accent-2), var(--accent-3));
+      background-size: 200% 100%;
+      border-radius: 999px;
+      transition: width 250ms var(--easing);
+      animation: shimmer 1.6s linear infinite;
+      box-shadow: 0 0 12px var(--accent-glow);
+    }
+
+    @keyframes shimmer { from { background-position: 0% 0; } to { background-position: 200% 0; } }
+
+    .progress-label {
+      margin-top: 10px;
+      font-size: 0.875rem;
+      color: var(--muted);
+      text-align: center;
+    }
+
+    /* ---------- Result ---------- */
+    .result { display: none; margin-top: 32px; }
+    .result.visible { display: block; animation: fadeUp 400ms var(--easing); }
+
+    @keyframes fadeUp {
+      from { opacity: 0; transform: translateY(14px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    .result-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+
+    .result-header h2 {
+      font-family: var(--font-display);
+      font-size: 0.8125rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.12em;
+      color: var(--muted);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .result-header h2 svg { color: var(--accent-3); }
+
+    .btn-copy {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--foreground);
+      min-height: 40px;
+      padding: 8px 18px;
+      font-size: 0.875rem;
+      border-radius: 10px;
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+    }
+    .btn-copy:hover { background: var(--surface-hover); border-color: var(--border-strong); }
+    .btn-copy.copied {
+      background: rgba(52, 211, 153, 0.14);
+      border-color: rgba(52, 211, 153, 0.45);
+      color: var(--success);
+    }
+
+    .result-text {
+      width: 100%;
+      min-height: 200px;
+      max-height: 420px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 20px;
+      font-family: var(--font-body);
+      font-size: 0.9375rem;
+      line-height: 1.7;
+      color: var(--foreground);
+      background: rgba(0, 0, 0, 0.25);
+      resize: vertical;
+      outline: none;
+      transition: border-color 200ms var(--easing), box-shadow 200ms var(--easing);
+    }
+
+    .result-text:focus {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px var(--accent-glow);
+    }
+
+    .word-count {
+      margin-top: 10px;
+      font-size: 0.8125rem;
+      color: var(--muted);
+      text-align: right;
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* ---------- Alerts ---------- */
+    .alert {
+      display: none;
+      margin-top: 24px;
+      padding: 14px 18px;
+      border-radius: var(--radius);
+      font-size: 0.9375rem;
+      font-weight: 500;
+      align-items: flex-start;
+      gap: 10px;
+    }
+    .alert.visible { display: flex; }
+    .alert-error {
+      background: rgba(248, 113, 113, 0.09);
+      color: var(--destructive);
+      border: 1px solid rgba(248, 113, 113, 0.3);
+    }
+    .alert svg { flex-shrink: 0; margin-top: 2px; }
+
+    /* ---------- Feature strip ---------- */
+    .features {
+      margin-top: 40px;
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 12px;
+    }
+
+    .feature {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 14px 16px;
+      border-radius: var(--radius);
+      border: 1px solid var(--border);
+      background: var(--surface);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      font-size: 0.8125rem;
+      color: var(--muted);
+    }
+
+    .feature svg { flex-shrink: 0; color: var(--accent); }
+    .feature strong { color: var(--foreground); font-weight: 600; display: block; font-size: 0.875rem; }
+
+    footer {
+      margin-top: auto;
+      padding-top: 56px;
+      text-align: center;
+      font-size: 0.8125rem;
+      color: var(--muted);
+    }
+
+    .visually-hidden {
+      position: absolute;
+      width: 1px; height: 1px;
+      overflow: hidden;
+      clip: rect(0 0 0 0);
+      white-space: nowrap;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .blob, .badge .dot, .progress-fill { animation: none; }
+      .result.visible { animation: none; }
+      .btn, .dropzone, .result-text { transition: none; }
+    }
+
+    @media (max-width: 640px) {
+      .page { padding: 48px 16px 56px; }
+      header { margin-bottom: 36px; }
+      .glass-card { padding: 18px; }
+      .dropzone { padding: 40px 16px; }
+      .features { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="ambient" aria-hidden="true">
+    <div class="blob blob-1"></div>
+    <div class="blob blob-2"></div>
+    <div class="blob blob-3"></div>
+  </div>
+
+  <div class="page">
+    <header>
+      <div class="badge"><span class="dot"></span>100% private — OCR runs on your device</div>
+      <h1>Turn images into <span class="gradient-text">editable text</span></h1>
+      <p>Drop in a screenshot, photo, or scan and extract every word in seconds. Nothing ever leaves your browser.</p>
+    </header>
+
+    <main>
+      <div class="glass-card">
+        <!-- Upload -->
+        <div id="dropzone" class="dropzone" role="button" tabindex="0" aria-label="Upload an image. Click, press Enter, or drag and drop a file here.">
+          <div class="dz-empty">
+            <div class="icon-wrap" aria-hidden="true">
+              <svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 13v8"/><path d="m8 17 4-4 4 4"/><path d="M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242"/>
+              </svg>
+            </div>
+            <div class="dz-title">Drop an image here</div>
+            <div class="dz-hint">or <strong>browse files</strong> · you can also paste from clipboard</div>
+            <div class="dz-formats" aria-hidden="true">
+              <span class="chip">PNG</span><span class="chip">JPG</span><span class="chip">WEBP</span><span class="chip">BMP</span>
+            </div>
+          </div>
+          <div class="preview-wrap">
+            <img id="preview" alt="Preview of the uploaded image" />
+            <div class="preview-meta">
+              <span id="fileName" class="file-name"></span>
+              <button id="clearBtn" type="button" class="btn btn-ghost" aria-label="Remove image">
+                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+                Remove
+              </button>
+            </div>
+          </div>
+          <input id="fileInput" type="file" accept="image/*" class="visually-hidden" aria-hidden="true" tabindex="-1" />
+        </div>
+
+        <!-- Extract -->
+        <button id="extractBtn" type="button" class="btn btn-primary" disabled>
+          <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 8 6 6"/><path d="m4 14 6-6 2-3"/><path d="M2 5h12"/><path d="M7 2h1"/><path d="m22 22-5-10-5 10"/><path d="M14 18h6"/></svg>
+          Extract Text
+        </button>
+
+        <!-- Progress -->
+        <div id="progress" class="progress" role="status" aria-live="polite">
+          <div class="progress-track"><div id="progressFill" class="progress-fill"></div></div>
+          <div id="progressLabel" class="progress-label">Preparing…</div>
+        </div>
+
+        <!-- Error -->
+        <div id="errorAlert" class="alert alert-error" role="alert">
+          <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="8" y2="12"/><line x1="12" x2="12.01" y1="16" y2="16"/></svg>
+          <span id="errorText"></span>
+        </div>
+
+        <!-- Result -->
+        <section id="result" class="result" aria-label="Extracted text">
+          <div class="result-header">
+            <h2>
+              <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 6.1H3"/><path d="M21 12.1H3"/><path d="M15.1 18H3"/></svg>
+              Extracted Text
+            </h2>
+            <button id="copyBtn" type="button" class="btn btn-copy">
+              <svg id="copyIcon" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>
+              <span id="copyLabel">Copy</span>
+            </button>
+          </div>
+          <textarea id="resultText" class="result-text" spellcheck="false" aria-label="Extracted text, editable"></textarea>
+          <div id="wordCount" class="word-count"></div>
+        </section>
+      </div>
+
+      <!-- Feature strip -->
+      <div class="features" aria-label="Highlights">
+        <div class="feature">
+          <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/></svg>
+          <span><strong>Private by design</strong>Images never leave your device</span>
+        </div>
+        <div class="feature">
+          <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"/></svg>
+          <span><strong>Fast results</strong>Text in seconds, right in the page</span>
+        </div>
+        <div class="feature">
+          <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>
+          <span><strong>One-click copy</strong>Send the text straight to clipboard</span>
+        </div>
+      </div>
+    </main>
+
+    <footer>Powered by Tesseract OCR · runs entirely on your device</footer>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+  <script>
+    const dropzone = document.getElementById('dropzone');
+    const fileInput = document.getElementById('fileInput');
+    const preview = document.getElementById('preview');
+    const fileName = document.getElementById('fileName');
+    const clearBtn = document.getElementById('clearBtn');
+    const extractBtn = document.getElementById('extractBtn');
+    const progress = document.getElementById('progress');
+    const progressFill = document.getElementById('progressFill');
+    const progressLabel = document.getElementById('progressLabel');
+    const errorAlert = document.getElementById('errorAlert');
+    const errorText = document.getElementById('errorText');
+    const result = document.getElementById('result');
+    const resultText = document.getElementById('resultText');
+    const wordCount = document.getElementById('wordCount');
+    const copyBtn = document.getElementById('copyBtn');
+    const copyLabel = document.getElementById('copyLabel');
+
+    let currentFile = null;
+    let isExtracting = false;
+
+    // ---------- File selection ----------
+    dropzone.addEventListener('click', (e) => {
+      if (e.target.closest('#clearBtn')) return;
+      fileInput.click();
+    });
+
+    dropzone.addEventListener('keydown', (e) => {
+      if ((e.key === 'Enter' || e.key === ' ') && !currentFile) {
+        e.preventDefault();
+        fileInput.click();
+      }
+    });
+
+    fileInput.addEventListener('change', () => {
+      if (fileInput.files.length) setFile(fileInput.files[0]);
+    });
+
+    ['dragenter', 'dragover'].forEach((evt) =>
+      dropzone.addEventListener(evt, (e) => {
+        e.preventDefault();
+        dropzone.classList.add('dragover');
+      })
+    );
+
+    ['dragleave', 'drop'].forEach((evt) =>
+      dropzone.addEventListener(evt, (e) => {
+        e.preventDefault();
+        dropzone.classList.remove('dragover');
+      })
+    );
+
+    dropzone.addEventListener('drop', (e) => {
+      const file = e.dataTransfer.files && e.dataTransfer.files[0];
+      if (file) setFile(file);
+    });
+
+    // Paste an image from clipboard anywhere on the page
+    document.addEventListener('paste', (e) => {
+      const item = [...(e.clipboardData?.items || [])].find((i) => i.type.startsWith('image/'));
+      if (item) {
+        const file = item.getAsFile();
+        if (file) setFile(file);
+      }
+    });
+
+    function setFile(file) {
+      if (!file.type.startsWith('image/')) {
+        showError('That file is not an image. Please upload a PNG, JPG, WEBP, or BMP file.');
+        return;
+      }
+      hideError();
+      currentFile = file;
+      preview.src = URL.createObjectURL(file);
+      fileName.textContent = file.name || 'pasted image';
+      dropzone.classList.add('has-image');
+      extractBtn.disabled = false;
+      result.classList.remove('visible');
+      extractBtn.focus();
+    }
+
+    clearBtn.addEventListener('click', () => {
+      currentFile = null;
+      fileInput.value = '';
+      if (preview.src) URL.revokeObjectURL(preview.src);
+      preview.removeAttribute('src');
+      dropzone.classList.remove('has-image');
+      extractBtn.disabled = true;
+      result.classList.remove('visible');
+      hideError();
+    });
+
+    // ---------- Extraction ----------
+    extractBtn.addEventListener('click', extract);
+
+    // Enter key anywhere triggers extraction when an image is loaded
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && currentFile && !isExtracting && document.activeElement !== resultText) {
+        extract();
+      }
+    });
+
+    async function extract() {
+      if (!currentFile || isExtracting) return;
+      isExtracting = true;
+      extractBtn.disabled = true;
+      hideError();
+      result.classList.remove('visible');
+      progress.classList.add('visible');
+      setProgress(0, 'Loading OCR engine…');
+
+      try {
+        const worker = await Tesseract.createWorker('eng', 1, {
+          logger: (m) => {
+            if (m.status === 'recognizing text') {
+              setProgress(m.progress, `Reading text… ${Math.round(m.progress * 100)}%`);
+            }
+          },
+        });
+        const { data } = await worker.recognize(currentFile);
+        await worker.terminate();
+
+        const text = (data.text || '').trim();
+        if (!text) {
+          showError('No text could be found in this image. Try a clearer or higher-resolution image.');
+        } else {
+          resultText.value = text;
+          updateWordCount(text);
+          result.classList.add('visible');
+          resultText.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        }
+      } catch (err) {
+        console.error(err);
+        showError('Something went wrong while reading the image. Please try again.');
+      } finally {
+        isExtracting = false;
+        extractBtn.disabled = !currentFile;
+        progress.classList.remove('visible');
+      }
+    }
+
+    function setProgress(fraction, label) {
+      progressFill.style.width = `${Math.round(fraction * 100)}%`;
+      progressLabel.textContent = label;
+    }
+
+    function updateWordCount(text) {
+      const words = text.split(/\s+/).filter(Boolean).length;
+      wordCount.textContent = `${words} word${words === 1 ? '' : 's'} · ${text.length} characters`;
+    }
+
+    resultText.addEventListener('input', () => updateWordCount(resultText.value));
+
+    // ---------- Copy to clipboard ----------
+    copyBtn.addEventListener('click', async () => {
+      const text = resultText.value;
+      if (!text) return;
+      try {
+        await navigator.clipboard.writeText(text);
+      } catch {
+        resultText.select();
+        document.execCommand('copy');
+        window.getSelection()?.removeAllRanges();
+      }
+      copyBtn.classList.add('copied');
+      copyLabel.textContent = 'Copied!';
+      setTimeout(() => {
+        copyBtn.classList.remove('copied');
+        copyLabel.textContent = 'Copy';
+      }, 2000);
+    });
+
+    // ---------- Errors ----------
+    function showError(msg) {
+      errorText.textContent = msg;
+      errorAlert.classList.add('visible');
+    }
+    function hideError() {
+      errorAlert.classList.remove('visible');
+    }
+  </script>
+</body>
+</html>
